@@ -196,6 +196,33 @@ contract GatewayUpgradeable is BitvmPolicy, Initializable, IGateway {
         if (!token.transferFrom(from, to, amount)) revert ERC20TransferFailed();
     }
 
+    /// @dev Disprove rewards come out of the stake slashed for that disprove and nothing else. A party that is
+    ///      absent gets nothing; if the slash does not cover both minima it is split pro rata to them.
+    function _splitDisproveReward(uint256 slashAmount, address challenger, address disprover)
+        internal
+        view
+        returns (uint256 challengerReward, uint256 disproverReward)
+    {
+        if (challenger != address(0)) challengerReward = minChallengerReward;
+        if (disprover != address(0)) disproverReward = minDisproverReward;
+        uint256 total = challengerReward + disproverReward;
+        if (total > slashAmount) {
+            challengerReward = slashAmount * challengerReward / total;
+            disproverReward = slashAmount - challengerReward;
+        }
+    }
+
+    /// @dev Pays a disprove reward and returns the amount actually paid. A failing transfer pays 0 instead of
+    ///      reverting, so that it cannot block the disprove from being recorded.
+    function _payReward(IERC20 token, address to, uint256 amount) internal returns (uint256) {
+        if (amount == 0) return 0;
+        try token.transfer(to, amount) returns (bool ok) {
+            return ok ? amount : 0;
+        } catch {
+            return 0;
+        }
+    }
+
     function _verifyMerkleInclusion(MerkleProof.BitcoinTxProof calldata proof, bytes32 txid, bool disproveContext)
         internal
         view
@@ -666,14 +693,10 @@ contract GatewayUpgradeable is BitvmPolicy, Initializable, IGateway {
         if (operatorStake < slashAmount) slashAmount = operatorStake;
         stakeManagement.slashStake(operatorStakeAddress, slashAmount);
 
-        uint256 challengerRewardAmount = minChallengerReward;
-        uint256 disproverRewardAmount = minDisproverReward;
-        if (challengerAddress != address(0)) {
-            _safeTransfer(stakeToken, challengerAddress, challengerRewardAmount);
-        }
-        if (disproverAddress != address(0)) {
-            _safeTransfer(stakeToken, disproverAddress, disproverRewardAmount);
-        }
+        (uint256 challengerRewardAmount, uint256 disproverRewardAmount) =
+            _splitDisproveReward(slashAmount, challengerAddress, disproverAddress);
+        challengerRewardAmount = _payReward(stakeToken, challengerAddress, challengerRewardAmount);
+        disproverRewardAmount = _payReward(stakeToken, disproverAddress, disproverRewardAmount);
 
         emit WithdrawDisproved(
             instanceId,
