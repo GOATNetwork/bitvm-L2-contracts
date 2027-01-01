@@ -180,4 +180,8 @@ interface IGateway {
         uint256 challengerRewardAmount,
         uint256 disproverRewardAmount
     );
+    /// @notice The peg-in locked by a disproved graph is withdrawable again and the operator got its PegBTC back.
+    event DisprovedPeginReleased(
+        bytes16 indexed instanceId, bytes16 indexed graphId, address indexed operatorAddress, uint256 refundAmount
+    );
 }

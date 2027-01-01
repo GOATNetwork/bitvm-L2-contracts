@@ -223,6 +223,26 @@ contract GatewayUpgradeable is BitvmPolicy, Initializable, IGateway {
         }
     }
 
+    /// @dev Undoes the initWithdraw of a disproved graph. After an accepted disprove transaction neither take
+    ///      transaction of the graph can confirm: it spends the guardian connector, which both need, or connector-D
+    ///      or -F, which take2 needs and which exist only once a connector of take1 is spent. So the peg-in stays
+    ///      unspent on Bitcoin and has to be claimable through another graph. To keep the PegBTC supply equal to
+    ///      the claimable peg-ins, the operator gets the locked amount back, as in committeeCancelWithdraw; if
+    ///      proceedWithdraw has already burned it, the same amount is minted again.
+    function _releaseDisprovedPegin(bytes16 graphId, bool burned) internal {
+        WithdrawData storage withdrawData = withdrawDataMap[graphId];
+        bytes16 instanceId = withdrawData.instanceId;
+        address operatorAddress = withdrawData.operatorAddress;
+        uint256 lockAmount = withdrawData.lockAmount;
+        peginDataMap[instanceId].status = PeginStatus.Withdrawable;
+        if (burned) {
+            pegBTC.mint(operatorAddress, lockAmount);
+        } else {
+            _safeTransfer(pegBTC, operatorAddress, lockAmount);
+        }
+        emit DisprovedPeginReleased(instanceId, graphId, operatorAddress, lockAmount);
+    }
+
     function _verifyMerkleInclusion(MerkleProof.BitcoinTxProof calldata proof, bytes32 txid, bool disproveContext)
         internal
         view
@@ -683,7 +703,11 @@ contract GatewayUpgradeable is BitvmPolicy, Initializable, IGateway {
             revert UnknownDisproveType();
         }
         _verifyMerkleInclusion(challengeFinishTxProof, challengeFinishTxid, true);
+        WithdrawStatus previousStatus = withdrawData.status;
         withdrawData.status = WithdrawStatus.Disproved;
+        if (previousStatus == WithdrawStatus.Initialized || previousStatus == WithdrawStatus.Processing) {
+            _releaseDisprovedPegin(graphId, previousStatus == WithdrawStatus.Processing);
+        }
 
         // slash Operator & reward Challenger and Disprover
         IERC20 stakeToken = IERC20(stakeManagement.stakeTokenAddress());
