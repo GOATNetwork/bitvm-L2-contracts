@@ -16,6 +16,7 @@ contract GatewayHarness is GatewayUpgradeable {
         committeeManagement = committee;
         stakeManagement = stake;
         minDisproverReward = 7;
+        minSlashAmount = 7; // rewards are paid out of the slashed stake only
     }
 
     function setPegin(bytes16 instanceId, bytes32 peginTxid, address committeeMember) external {
@@ -23,10 +24,6 @@ contract GatewayHarness is GatewayUpgradeable {
         pegin.instanceId = instanceId;
         pegin.peginTxid = peginTxid;
         pegin.committeeAddresses.push(committeeMember);
-    }
-
-    function setGraph(bytes16 graphId, GraphData memory graphData) external {
-        graphDataMap[graphId] = graphData;
     }
 }
 
